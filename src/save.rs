@@ -2,7 +2,7 @@ use std::fs;
 use std::io::{Cursor, Read};
 use std::path::Path;
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{Context, Result, anyhow, bail};
 use byteorder::{LittleEndian, ReadBytesExt};
 use crc32fast::Hasher;
 use encoding_rs::SHIFT_JIS;
@@ -10,8 +10,8 @@ use flate2::read::ZlibDecoder;
 
 use crate::lzari;
 use crate::ps2::{
-    round_up, zero_terminated, DirEntry, Tod, DF_0400, DF_DIR, DF_EXISTS, DF_FILE, DF_RWX,
-    PS2MC_CLUSTER_SIZE, PS2MC_DIRENT_LENGTH,
+    DF_0400, DF_DIR, DF_EXISTS, DF_FILE, DF_RWX, DirEntry, PS2MC_CLUSTER_SIZE, PS2MC_DIRENT_LENGTH,
+    Tod, round_up, zero_terminated,
 };
 
 const PS2SAVE_MAX_MAGIC: &[u8] = b"Ps2PowerSave";

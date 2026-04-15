@@ -1,4 +1,4 @@
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use byteorder::{ByteOrder, LittleEndian};
 use eframe::egui::{self, Color32, ColorImage, Pos2, Rect, Shape, TextureId};
 
@@ -43,9 +43,7 @@ impl SaveIconPreview {
             icon_sys.delete_icon_name.as_str(),
         ]
         .into_iter()
-        .find(|name| {
-            !name.is_empty() && save.files.iter().any(|(entry, _)| entry.name == *name)
-        })
+        .find(|name| !name.is_empty() && save.files.iter().any(|(entry, _)| entry.name == *name))
         .ok_or_else(|| anyhow!("icon.sys references icon files that are not present in this save"))?
         .to_string();
 
@@ -73,13 +71,22 @@ impl SaveIconPreview {
         &self.texture
     }
 
-    pub fn paint(&self, painter: &egui::Painter, rect: Rect, texture_id: TextureId, yaw: f32, pitch: f32) {
+    pub fn paint(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        texture_id: TextureId,
+        yaw: f32,
+        pitch: f32,
+    ) {
         painter.rect_filled(rect, 6.0, painter.ctx().style().visuals.extreme_bg_color);
 
         let mut triangles = self
             .triangles
             .iter()
-            .filter_map(|triangle| project_triangle(triangle, self.center, self.extent, rect, yaw, pitch))
+            .filter_map(|triangle| {
+                project_triangle(triangle, self.center, self.extent, rect, yaw, pitch)
+            })
             .collect::<Vec<_>>();
         triangles.sort_by(|left, right| left.depth.total_cmp(&right.depth));
 
@@ -241,7 +248,10 @@ fn decode_uncompressed_texture(data: &[u8]) -> Result<ColorImage> {
     for texel in data.chunks_exact(2) {
         pixels.push(rgb5a1_to_color(LittleEndian::read_u16(texel)));
     }
-    Ok(ColorImage::new([ICON_TEXTURE_DIM, ICON_TEXTURE_DIM], pixels))
+    Ok(ColorImage::new(
+        [ICON_TEXTURE_DIM, ICON_TEXTURE_DIM],
+        pixels,
+    ))
 }
 
 fn decode_compressed_texture(data: &[u8]) -> Result<ColorImage> {
@@ -275,7 +285,10 @@ fn decode_compressed_texture(data: &[u8]) -> Result<ColorImage> {
     }
 
     let pixels = texels.into_iter().map(rgb5a1_to_color).collect::<Vec<_>>();
-    Ok(ColorImage::new([ICON_TEXTURE_DIM, ICON_TEXTURE_DIM], pixels))
+    Ok(ColorImage::new(
+        [ICON_TEXTURE_DIM, ICON_TEXTURE_DIM],
+        pixels,
+    ))
 }
 
 fn rgb5a1_to_color(pixel: u16) -> Color32 {
@@ -302,7 +315,10 @@ fn unpack_uv(data: &[u8]) -> [f32; 2] {
 }
 
 fn zero_terminated(bytes: &[u8]) -> &[u8] {
-    let end = bytes.iter().position(|&byte| byte == 0).unwrap_or(bytes.len());
+    let end = bytes
+        .iter()
+        .position(|&byte| byte == 0)
+        .unwrap_or(bytes.len());
     &bytes[..end]
 }
 

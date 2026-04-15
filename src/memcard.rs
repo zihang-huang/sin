@@ -1,13 +1,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{Context, Result, anyhow, bail};
 use byteorder::{ByteOrder, LittleEndian};
 
 use crate::ps2::{
-    round_up, DirEntry, DF_0400, DF_DIR, DF_EXISTS, DF_FILE, DF_RWX, PS2MC_DIRENT_LENGTH,
+    DF_0400, DF_DIR, DF_EXISTS, DF_FILE, DF_RWX, DirEntry, PS2MC_DIRENT_LENGTH, round_up,
 };
-use crate::save::{icon_sys_title, SaveFile};
+use crate::save::{SaveFile, icon_sys_title};
 
 const PS2MC_MAGIC: &[u8] = b"Sony PS2 Memory Card Format ";
 const PS2MC_FAT_ALLOCATED_BIT: u32 = 0x8000_0000;

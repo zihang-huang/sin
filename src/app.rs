@@ -51,7 +51,6 @@ impl eframe::App for SinApp {
         }
         self.top_bar(ctx);
         self.center_panel(ctx);
-        self.status_bar(ctx);
         self.error_window(ctx);
         self.delete_confirmation(ctx);
     }
@@ -65,73 +64,97 @@ impl SinApp {
 
     fn top_bar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                if ui.button("Open Card").clicked() {
-                    self.open_card_dialog();
-                }
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("sin").heading().strong());
+                    ui.label(RichText::new("PS2 Memory Card Manager").small().weak());
+                });
 
-                let has_card = self.card.is_some();
-                let has_selection = !self.selected_rows.is_empty();
+                ui.separator();
 
-                if ui
-                    .add_enabled(has_card, Button::new("Import Saves"))
-                    .clicked()
-                {
-                    self.run_action(|app| app.import_saves());
-                }
-                if ui
-                    .add_enabled(has_selection, Button::new("Export Saves"))
-                    .clicked()
-                {
-                    self.run_action(|app| app.export_saves());
-                }
-                if ui
-                    .add_enabled(has_selection, Button::new("Delete Saves"))
-                    .clicked()
-                {
-                    self.confirm_delete = true;
-                }
-                if ui.add_enabled(has_card, Button::new("Refresh")).clicked() {
-                    self.run_action(|app| app.reload_saves());
-                }
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Open Card").clicked() {
+                        self.open_card_dialog();
+                    }
+
+                    let has_card = self.card.is_some();
+                    let has_selection = !self.selected_rows.is_empty();
+
+                    if ui
+                        .add_enabled(has_card, Button::new("Import Saves"))
+                        .clicked()
+                    {
+                        self.run_action(|app| app.import_saves());
+                    }
+                    if ui
+                        .add_enabled(has_selection, Button::new("Export Saves"))
+                        .clicked()
+                    {
+                        self.run_action(|app| app.export_saves());
+                    }
+                    if ui
+                        .add_enabled(has_selection, Button::new("Delete Saves"))
+                        .clicked()
+                    {
+                        self.confirm_delete = true;
+                    }
+                    if ui.add_enabled(has_card, Button::new("Refresh")).clicked() {
+                        self.run_action(|app| app.reload_saves());
+                    }
+                });
             });
-
-            ui.add_space(4.0);
-            let opened_path = self
-                .card
-                .as_ref()
-                .map(|card| card.path().display().to_string())
-                .unwrap_or_else(|| "No memory card opened".to_string());
-            ui.add_sized(
-                [ui.available_width(), 0.0],
-                Label::new(RichText::new(opened_path).small().weak()).truncate(),
-            );
         });
     }
 
     fn center_panel(&mut self, ctx: &egui::Context) {
         egui::SidePanel::left("save_list_panel")
             .resizable(true)
-            .default_width(420.0)
-            .min_width(300.0)
+            .default_width(340.0)
+            .min_width(280.0)
             .show(ctx, |ui| {
                 self.save_table(ui);
             });
 
         egui::CentralPanel::default().show(ctx, |ui| {
-            self.details_panel(ui);
+            ScrollArea::vertical()
+                .id_salt("details-panel-scroll")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    self.details_panel(ui);
+                });
         });
     }
 
     fn save_table(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Saves");
-        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            if let Some(card) = &self.card {
+                let card_name = card
+                    .path()
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("memory card");
+                ui.label(RichText::new(card_name).strong());
+                ui.label(RichText::new("/").small().weak());
+            }
+            ui.label(RichText::new(format!("{} saves", self.saves.len())).strong());
+            if !self.selected_rows.is_empty() {
+                ui.label(
+                    RichText::new(format!("{} selected", self.selected_rows.len()))
+                        .small()
+                        .weak(),
+                );
+            }
+        });
+
+        ui.add_space(6.0);
 
         if self.saves.is_empty() {
-            ui.add_sized(
-                [ui.available_width(), 0.0],
-                Label::new("No compatible saves were found on the opened memory card.").wrap(),
-            );
+            show_section(ui, "No Saves", |ui| {
+                ui.add_sized(
+                    [ui.available_width(), 0.0],
+                    Label::new("No compatible saves were found on the opened memory card.").wrap(),
+                );
+            });
             return;
         }
 
@@ -145,13 +168,7 @@ impl SinApp {
                     let title = save_title(&save);
                     let mut checked = selected;
                     let mut checkbox_clicked = false;
-                    let frame = if selected {
-                        egui::Frame::group(ui.style())
-                            .fill(ui.visuals().selection.bg_fill.gamma_multiply(0.20))
-                            .stroke(ui.visuals().selection.stroke)
-                    } else {
-                        egui::Frame::group(ui.style())
-                    };
+                    let frame = section_frame(ui, selected);
 
                     let row_ui = frame.show(ui, |ui| {
                         ui.horizontal(|ui| {
@@ -168,16 +185,25 @@ impl SinApp {
                             ui.vertical(|ui| {
                                 ui.add_sized(
                                     [ui.available_width(), 0.0],
-                                    Label::new(RichText::new(&save.dirname).strong()).truncate(),
+                                    Label::new(RichText::new(&title).strong()).truncate(),
                                 );
                                 ui.add_sized(
                                     [ui.available_width(), 0.0],
-                                    Label::new(RichText::new(title).small().weak()).truncate(),
+                                    Label::new(RichText::new(&save.dirname).small().weak())
+                                        .truncate(),
                                 );
                                 ui.horizontal(|ui| {
                                     ui.add_sized(
-                                        [ui.available_width() * 0.65, 0.0],
+                                        [ui.available_width() * 0.55, 0.0],
                                         Label::new(RichText::new(save.modified).small()).truncate(),
+                                    );
+                                    ui.add_sized(
+                                        [ui.available_width() * 0.20, 0.0],
+                                        Label::new(
+                                            RichText::new(format!("{} files", save.file_count))
+                                                .small(),
+                                        )
+                                        .truncate(),
                                     );
                                     ui.add_sized(
                                         [ui.available_width(), 0.0],
@@ -208,94 +234,49 @@ impl SinApp {
     }
 
     fn details_panel(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Save Editor");
-        ui.separator();
-
         let Some(row) = self.single_selected_row() else {
-            ui.add_sized(
-                [ui.available_width(), 0.0],
-                Label::new("Select exactly one save to inspect and edit its files.").wrap(),
+            show_empty_workspace(
+                ui,
+                "Select exactly one save to inspect metadata, browse files, and edit contents.",
             );
             return;
         };
 
         let save = self.saves[row].clone();
-        detail_line(ui, "Directory", &save.dirname, false);
-        detail_line(ui, "Title", &save.title_line1, true);
-        if !save.title_line2.is_empty() {
-            detail_line(ui, "Subtitle", &save.title_line2, true);
-        }
-        detail_line(ui, "Modified", &save.modified, false);
-        detail_line(ui, "Files", &save.file_count.to_string(), false);
-        detail_line(ui, "Size", &format!("{} KB", save.size_bytes / 1024), false);
+        let title = save_title(&save);
+        ui.vertical(|ui| {
+            ui.label(RichText::new(&title).heading().strong());
+            ui.label(RichText::new(&save.dirname).small().weak());
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(format!("{} files", save.file_count))
+                        .small()
+                        .strong(),
+                );
+                ui.label(
+                    RichText::new(format!("{} KB", save.size_bytes / 1024))
+                        .small()
+                        .strong(),
+                );
+                ui.label(RichText::new(save.modified.clone()).small().weak());
+            });
+        });
+
+        ui.add_space(6.0);
 
         if let Some(editor) = self.save_editor.as_mut() {
-            show_icon_metadata(ui, editor);
+            show_section(ui, "Save Overview", |ui| {
+                show_metadata_grid(ui, &save);
+                ui.add_space(6.0);
+                show_icon_metadata(ui, editor);
+            });
         }
 
-        ui.separator();
+        ui.add_space(6.0);
 
-        let Some(editor) = &self.save_editor else {
-            ui.add_sized(
-                [ui.available_width(), 0.0],
-                Label::new("Unable to load the selected save.").wrap(),
-            );
+        if self.save_editor.is_none() {
+            show_empty_workspace(ui, "Unable to load the selected save.");
             return;
-        };
-
-        let mut file_to_select = None;
-        ui.heading("Files");
-        ScrollArea::vertical()
-            .id_salt("save-file-list-scroll")
-            .max_height(190.0)
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                for (index, (entry, bytes)) in editor.save.files.iter().enumerate() {
-                    let selected = editor.selected_file_index == Some(index);
-                    let frame = if selected {
-                        egui::Frame::group(ui.style())
-                            .fill(ui.visuals().selection.bg_fill.gamma_multiply(0.20))
-                            .stroke(ui.visuals().selection.stroke)
-                    } else {
-                        egui::Frame::group(ui.style())
-                    };
-
-                    let row_ui = frame.show(ui, |ui| {
-                        ui.vertical(|ui| {
-                            ui.add_sized(
-                                [ui.available_width(), 0.0],
-                                Label::new(RichText::new(&entry.name).strong()).truncate(),
-                            );
-                            ui.horizontal(|ui| {
-                                ui.add_sized(
-                                    [ui.available_width() * 0.35, 0.0],
-                                    Label::new(RichText::new(format!("{} B", bytes.len())).small())
-                                        .truncate(),
-                                );
-                                ui.add_sized(
-                                    [ui.available_width(), 0.0],
-                                    Label::new(RichText::new(entry.modified.display()).small())
-                                        .truncate(),
-                                );
-                            });
-                        });
-                    });
-
-                    let response = ui.interact(
-                        row_ui.response.rect,
-                        ui.make_persistent_id(("save-file-row", index)),
-                        Sense::click(),
-                    );
-                    if response.clicked() {
-                        file_to_select = Some(index);
-                    }
-
-                    ui.add_space(4.0);
-                }
-            });
-
-        if let Some(index) = file_to_select {
-            self.select_editor_file(index);
         }
 
         let mut export_clicked = false;
@@ -303,55 +284,54 @@ impl SinApp {
         let mut apply_clicked = false;
         let mut save_clicked = false;
         let mut reload_clicked = false;
+        let mut file_to_select = None;
 
         if let Some(editor) = self.save_editor.as_mut() {
-            let Some(file_index) = editor.selected_file_index else {
-                ui.add_sized(
-                    [ui.available_width(), 0.0],
-                    Label::new("Select a file to inspect its contents.").wrap(),
-                );
-                return;
-            };
+            let file_rows = editor
+                .save
+                .files
+                .iter()
+                .enumerate()
+                .map(|(index, (entry, bytes))| {
+                    (
+                        index,
+                        entry.name.clone(),
+                        bytes.len(),
+                        entry.modified.display(),
+                    )
+                })
+                .collect::<Vec<_>>();
 
-            let (entry, bytes) = &editor.save.files[file_index];
-            ui.separator();
-            ui.heading("Selected File");
-            detail_line(ui, "Name", &entry.name, true);
-            detail_line(ui, "Size", &format!("{} B", bytes.len()), false);
-            detail_line(ui, "Created", &entry.created.display(), false);
-            detail_line(ui, "Modified", &entry.modified.display(), false);
-            ui.horizontal_wrapped(|ui| {
-                export_clicked = ui.button("Export File").clicked();
-                replace_clicked = ui.button("Replace From Disk").clicked();
-                apply_clicked = ui.button("Apply Hex").clicked();
-                save_clicked = ui.button("Save To Card").clicked();
-                reload_clicked = ui.button("Discard In-Memory Changes").clicked();
+            show_section(ui, "File", |ui| {
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
+
+                    ui.horizontal(|ui| {
+                        let list_width = (ui.available_width() * 0.34).clamp(200.0, 280.0);
+
+                        ui.vertical(|ui| {
+                            ui.set_min_width(list_width);
+                            ui.set_max_width(list_width);
+                            file_to_select =
+                                show_file_list(ui, &file_rows, editor.selected_file_index);
+                        });
+
+                        ui.separator();
+
+                        ui.vertical(|ui| {
+                            show_file_editor(
+                                ui,
+                                editor,
+                                &mut export_clicked,
+                                &mut replace_clicked,
+                                &mut apply_clicked,
+                                &mut save_clicked,
+                                &mut reload_clicked,
+                            );
+                        });
+                    });
+                });
             });
-            ui.add_sized(
-                [ui.available_width(), 0.0],
-                Label::new("Edit bytes as hexadecimal pairs separated by whitespace.").wrap(),
-            );
-            ui.add_sized(
-                [ui.available_width(), 260.0],
-                TextEdit::multiline(&mut editor.hex_buffer)
-                    .id_source("hex-editor")
-                    .font(egui::TextStyle::Monospace)
-                    .desired_width(f32::INFINITY),
-            );
-
-            let mut preview = ascii_preview(bytes);
-            if !preview.is_empty() {
-                ui.separator();
-                ui.label("ASCII Preview");
-                ui.add(
-                    TextEdit::multiline(&mut preview)
-                        .id_source("ascii-preview")
-                        .font(egui::TextStyle::Monospace)
-                        .desired_width(f32::INFINITY)
-                        .desired_rows(6)
-                        .interactive(false),
-                );
-            }
         }
 
         if export_clicked {
@@ -368,6 +348,10 @@ impl SinApp {
         }
         if reload_clicked {
             self.run_action(|app| app.reload_editor_from_card());
+        }
+
+        if let Some(index) = file_to_select {
+            self.select_editor_file(index);
         }
     }
 
@@ -535,25 +519,6 @@ impl SinApp {
         Ok(())
     }
 
-    fn status_bar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
-            let message = if self.status.is_empty() {
-                if let Some(card) = &self.card {
-                    format!(
-                        "Loaded {} save(s) from {}",
-                        self.saves.len(),
-                        card.path().display()
-                    )
-                } else {
-                    "Open a `.ps2` memory card image to begin.".to_string()
-                }
-            } else {
-                self.status.clone()
-            };
-            ui.add_sized([ui.available_width(), 0.0], Label::new(message).truncate());
-        });
-    }
-
     fn error_window(&mut self, ctx: &egui::Context) {
         let Some(message) = self.error.clone() else {
             return;
@@ -627,7 +592,7 @@ impl SinApp {
         self.selected_rows.clear();
         self.save_editor = None;
         self.reload_saves()?;
-        self.status = format!("Opened {}", path.display());
+        self.status.clear();
         Ok(())
     }
 
@@ -809,15 +774,185 @@ fn read_font(path: &Path, index: u32) -> Option<FontData> {
     Some(font)
 }
 
-fn detail_line(ui: &mut egui::Ui, label: &str, value: &str, wrap: bool) {
-    ui.label(RichText::new(label).strong());
-    let widget = if wrap {
-        Label::new(value).wrap()
+fn section_frame(ui: &egui::Ui, selected: bool) -> egui::Frame {
+    let frame = egui::Frame::group(ui.style()).inner_margin(egui::Margin::same(6));
+    if selected {
+        frame
+            .fill(ui.visuals().selection.bg_fill.gamma_multiply(0.20))
+            .stroke(ui.visuals().selection.stroke)
     } else {
-        Label::new(value).truncate()
+        frame
+    }
+}
+
+fn show_section<R>(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&mut egui::Ui) -> R) {
+    section_frame(ui, false).show(ui, |ui| {
+        ui.label(RichText::new(title).strong());
+        ui.add_space(4.0);
+        add_contents(ui);
+    });
+}
+
+fn show_empty_workspace(ui: &mut egui::Ui, message: &str) {
+    show_section(ui, "Workspace", |ui| {
+        ui.add_space(6.0);
+        ui.add_sized([ui.available_width(), 0.0], Label::new(message).wrap());
+        ui.add_space(6.0);
+    });
+}
+
+fn show_file_list(
+    ui: &mut egui::Ui,
+    file_rows: &[(usize, String, usize, String)],
+    selected_file_index: Option<usize>,
+) -> Option<usize> {
+    let mut file_to_select = None;
+
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new("Contents").small().strong());
+        ui.label(
+            RichText::new(format!("{} files", file_rows.len()))
+                .small()
+                .weak(),
+        );
+    });
+
+    ui.add_space(2.0);
+
+    if file_rows.is_empty() {
+        ui.add_sized(
+            [ui.available_width(), 0.0],
+            Label::new("This save has no files.").wrap(),
+        );
+        return None;
+    }
+
+    for (index, name, byte_len, modified) in file_rows {
+        let selected = selected_file_index == Some(*index);
+        let row_ui = section_frame(ui, selected).show(ui, |ui| {
+            ui.add_sized(
+                [ui.available_width(), 0.0],
+                Label::new(RichText::new(name).strong()).truncate(),
+            );
+            ui.add_sized(
+                [ui.available_width(), 0.0],
+                Label::new(
+                    RichText::new(format!("{} B | {}", byte_len, modified))
+                        .small()
+                        .weak(),
+                )
+                .truncate(),
+            );
+        });
+
+        let response = ui.interact(
+            row_ui.response.rect,
+            ui.make_persistent_id(("save-file-row", *index)),
+            Sense::click(),
+        );
+        if response.clicked() {
+            file_to_select = Some(*index);
+        }
+
+        ui.add_space(4.0);
+    }
+
+    file_to_select
+}
+
+fn show_file_editor(
+    ui: &mut egui::Ui,
+    editor: &mut SaveEditorState,
+    export_clicked: &mut bool,
+    replace_clicked: &mut bool,
+    apply_clicked: &mut bool,
+    save_clicked: &mut bool,
+    reload_clicked: &mut bool,
+) {
+    let Some(file_index) = editor.selected_file_index else {
+        ui.add_space(6.0);
+        ui.add_sized(
+            [ui.available_width(), 0.0],
+            Label::new("Select a file to inspect and edit its bytes.").wrap(),
+        );
+        return;
     };
-    ui.add_sized([ui.available_width(), 0.0], widget);
+
+    let (entry, bytes) = &editor.save.files[file_index];
+    let mut preview = ascii_preview(bytes);
+    let hex_height = if preview.is_empty() { 260.0 } else { 220.0 };
+
+    ui.add_sized(
+        [ui.available_width(), 0.0],
+        Label::new(RichText::new(&entry.name).strong()).truncate(),
+    );
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(format!("{} B", bytes.len())).small().strong());
+        ui.label(
+            RichText::new(format!("Created {}", entry.created.display()))
+                .small()
+                .weak(),
+        );
+        ui.label(
+            RichText::new(format!("Modified {}", entry.modified.display()))
+                .small()
+                .weak(),
+        );
+    });
+
+    ui.add_space(2.0);
+    ui.horizontal_wrapped(|ui| {
+        *export_clicked = ui.button("Export").clicked();
+        *replace_clicked = ui.button("Replace").clicked();
+        *apply_clicked = ui.button("Apply Hex").clicked();
+        *save_clicked = ui.button("Save to Card").clicked();
+        *reload_clicked = ui.button("Revert").clicked();
+    });
+
     ui.add_space(4.0);
+    ui.label(RichText::new("Hex").small().strong());
+    ui.add_sized(
+        [ui.available_width(), hex_height],
+        TextEdit::multiline(&mut editor.hex_buffer)
+            .id_source("hex-editor")
+            .font(egui::TextStyle::Monospace)
+            .desired_width(f32::INFINITY),
+    );
+
+    if !preview.is_empty() {
+        ui.add_space(4.0);
+        ui.label(RichText::new("ASCII Preview").small().strong());
+        ui.add_sized(
+            [ui.available_width(), 68.0],
+            TextEdit::multiline(&mut preview)
+                .id_source("ascii-preview")
+                .font(egui::TextStyle::Monospace)
+                .desired_width(f32::INFINITY)
+                .interactive(false),
+        );
+    }
+}
+
+fn show_metadata_grid(ui: &mut egui::Ui, save: &SaveSummary) {
+    egui::Grid::new("save-metadata-grid")
+        .num_columns(2)
+        .spacing([12.0, 6.0])
+        .show(ui, |ui| {
+            metadata_row(ui, "Directory", &save.dirname);
+            metadata_row(ui, "Title", &save.title_line1);
+            if !save.title_line2.is_empty() {
+                metadata_row(ui, "Subtitle", &save.title_line2);
+            }
+            metadata_row(ui, "Modified", &save.modified);
+            metadata_row(ui, "Files", &save.file_count.to_string());
+            metadata_row(ui, "Size", &format!("{} KB", save.size_bytes / 1024));
+        });
+}
+
+fn metadata_row(ui: &mut egui::Ui, label: &str, value: &str) {
+    ui.label(RichText::new(label).small().weak());
+    ui.add_sized([ui.available_width(), 0.0], Label::new(value).wrap());
+    ui.end_row();
 }
 
 fn save_title(save: &SaveSummary) -> String {
@@ -850,37 +985,22 @@ fn build_icon_viewer(save: &SaveFile) -> IconViewerState {
 
 fn show_icon_metadata(ui: &mut egui::Ui, editor: &mut SaveEditorState) {
     if let Some(error) = &editor.icon_viewer.error {
-        detail_line(ui, "Icon", &format!("Unavailable: {error}"), true);
+        ui.add_sized(
+            [ui.available_width(), 0.0],
+            Label::new(format!("Icon preview unavailable: {error}")).wrap(),
+        );
         return;
     }
 
     let Some(preview) = editor.icon_viewer.preview.as_ref() else {
-        detail_line(
-            ui,
-            "Icon",
-            "This save does not contain a previewable PS2 icon.",
-            true,
+        ui.add_sized(
+            [ui.available_width(), 0.0],
+            Label::new("This save does not contain a previewable PS2 icon.").wrap(),
         );
         return;
     };
 
     let active_icon_name = preview.active_icon_name.clone();
-    let view_icon_name = preview.view_icon_name.clone();
-    let copy_icon_name = preview.copy_icon_name.clone();
-    let delete_icon_name = preview.delete_icon_name.clone();
-
-    detail_line(ui, "Icon", &active_icon_name, true);
-    if !view_icon_name.is_empty() {
-        detail_line(ui, "View Icon", &view_icon_name, false);
-    }
-    if !copy_icon_name.is_empty() {
-        detail_line(ui, "Copy Icon", &copy_icon_name, false);
-    }
-    if !delete_icon_name.is_empty() {
-        detail_line(ui, "Delete Icon", &delete_icon_name, false);
-    }
-
-    ui.label(RichText::new("Icon Preview").strong());
     ui.horizontal_wrapped(|ui| {
         ui.checkbox(&mut editor.icon_viewer.auto_rotate, "Auto rotate");
         if ui.button("Reset View").clicked() {
@@ -922,12 +1042,6 @@ fn show_icon_metadata(ui: &mut egui::Ui, editor: &mut SaveEditorState) {
             editor.icon_viewer.pitch,
         );
     }
-
-    ui.add_sized(
-        [ui.available_width(), 0.0],
-        Label::new("Drag inside the preview to rotate the save icon.").wrap(),
-    );
-    ui.add_space(4.0);
 }
 
 fn format_hex(bytes: &[u8]) -> String {
