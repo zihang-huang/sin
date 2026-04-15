@@ -266,9 +266,16 @@ impl SinApp {
 
         if let Some(editor) = self.save_editor.as_mut() {
             show_section(ui, "Save Overview", |ui| {
-                show_metadata_grid(ui, &save);
-                ui.add_space(6.0);
-                show_icon_metadata(ui, editor);
+                if ui.available_width() >= 520.0 {
+                    ui.columns(2, |columns| {
+                        show_metadata_grid(&mut columns[0], &save);
+                        show_icon_metadata(&mut columns[1], editor);
+                    });
+                } else {
+                    show_metadata_grid(ui, &save);
+                    ui.add_space(6.0);
+                    show_icon_metadata(ui, editor);
+                }
             });
         }
 
