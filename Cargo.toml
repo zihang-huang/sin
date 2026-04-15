@@ -1,0 +1,14 @@
+[package]
+name = "sin"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0"
+byteorder = "1.5"
+crc32fast = "1.5"
+eframe = "0.33"
+encoding_rs = "0.8"
+flate2 = "1.1"
+rfd = "0.15"
+time = { version = "0.3", features = ["formatting"] }
